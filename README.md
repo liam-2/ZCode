@@ -13,6 +13,8 @@
 
 ZCode 是 AI 编程工作台，提供桌面应用、浏览器界面和终端 Agent。本仓库包含客户端、后端服务、共享 UI，以及 Agent CLI 与运行时源码。
 
+> **非官方定制分支 `round-compact`**：在桌面端打开 **设置 → 轮次压缩 → 添加规则**，按供应商和模型配置自动压缩。`main` 保留官方源码。见[轮次压缩分支维护](#轮次压缩分支维护)。
+
 ## 更新
 
 - **2026-12-07**：更新至 ZCode v4.2.0 版本。
@@ -240,3 +242,66 @@ node dist/zcode/debug/zcode/bin/zcode.mjs --web \
 ## 项目声明
 
 功能与优惠范围、维护规则、执行与数据风险，以及许可和第三方版权说明，详见 [NOTICE.md](NOTICE.md)。
+
+## 轮次压缩分支维护
+
+[个人仓库](https://github.com/liam-2/ZCode) 为 `origin`，[官方仓库](https://github.com/zai-org/ZCode) 为 `upstream`。定制功能从 **v4.2.0**（`82a618d4`）开始，首个实现为 [306895a8](https://github.com/liam-2/ZCode/commit/306895a8)。日常修改只提交到 `round-compact`，不要合入 `main`。
+
+### 配置与排查
+
+- **没有规则时不触发轮次压缩**，原生 Token 压缩仍按原逻辑工作。选择供应商和模型后保存；`*` 表示任意值。规则只匹配当前对话，不切换所用模型。
+- **轮次按发给模型的历史中 `assistant` 消息条数计算**，工具调用也可能计入。示例：至少保留 20 条、达到 90 条触发、硬限制 100 条。压缩后仍超过 100 条时阻止发送。原文合并减少条数，不保证减少 Token。
+- **供应商和模型与本机模型设置实时同步**。目录中删除的 ID 会保留在已有规则里并提示。若两处显示不一致，先核对启动时的 `ZCODE_DATA_BASE_DIR`。默认个人供应商文件为 `~/.zcode/v2/provider_config.json`，规则保存在 `~/.zcode/cli/config.json` 的 `roundCompactor` 字段。不要把个人配置提交到仓库。
+
+排查入口：[压缩规格](apps/zcode-cli/docs/design/v2/compact/README.md) · [设置页](packages/ui/src/settings/RoundCompactorSection.tsx) · [配置校验](packages/shared/src/round-compactor/contract.ts) · [路由与阈值](apps/zcode-cli/packages/core/src/compact/round-policy.ts) · [选段与保护](apps/zcode-cli/packages/core/src/compact/round-selection.ts) · [运行时执行](apps/zcode-cli/packages/core/src/runtime/helpers/round-compact.ts)。
+
+### 同步官方更新
+
+以下命令使用 Git Bash，在仓库根目录执行。先用 `git status -sb` 确认工作区干净，用 `git remote -v` 核对远程地址。从个人仓库重新克隆后，若缺少 `upstream`，执行一次 `git remote add upstream https://github.com/zai-org/ZCode.git`。
+
+```bash
+git fetch origin
+git fetch upstream
+git log --oneline main..upstream/main
+```
+
+确认要同步的版本后，先快进 `main`，再把官方更新合入定制分支。每步成功后再执行下一步。
+
+```bash
+git switch main
+git merge --ff-only origin/main
+git merge --ff-only upstream/main
+git switch round-compact
+git merge --ff-only origin/round-compact
+git merge main
+```
+
+如果快进失败，先检查分叉历史，不要强推。最后一步若有冲突，用 `git status` 定位文件，解决后逐个 `git add`，再执行 `git merge --continue`；要放弃本次合并则执行 `git merge --abort`。
+
+### 验证、构建与推送
+
+首次搭建环境见[初始化](#初始化)。同步后若依赖或锁文件变化，先运行 `pnpm install --frozen-lockfile`。在 `round-compact` 上执行：
+
+```bash
+pnpm --filter @zcode/core exec vitest run tests/round-policy.test.ts tests/round-compact.test.ts
+pnpm typecheck
+pnpm lint
+pnpm architecture:check --changed
+```
+
+涉及设置页或供应商联动时，加跑桌面测试。测试构建会覆盖桌面输出，完成后要重新构建正式版。
+
+```bash
+pnpm --filter @zcode/desktop test:e2e:serial --spec ./test/e2e/settings/general/settings-navigation-search.test.ts --mochaOpts.grep '轮次压缩'
+```
+
+确认本地运行资源已准备好，再依次构建 Agent 和桌面端，避免只更新界面却仍运行旧 Agent：
+
+```bash
+ZCODE_ENV=production node scripts/build-desktop-agent-cli.mjs
+ZCODE_ENV=production pnpm --filter @zcode/desktop build:no-runtime-assets
+```
+
+重启后验证供应商和模型联动，保存规则并重新进入确认回读。检查 `git status -sb`，确认修改已提交、工作区干净。同步官方版本时先核对本地 `main` 与 `upstream/main` 的提交号相同，再执行 `git push origin main`。日常只需 `git push -u origin round-compact`。
+
+**首次推送新分支提示找不到 `origin/staging`？** 这是[工程测试基线](scripts/engineering-tests/scope.mjs)缺失，不是 SSH 认证错误。如果新分支从 `origin/main` 分出且远端尚无同名分支，可用 `ZCODE_AFFECTED_TEST_BASE=origin/main git push -u origin HEAD` 指定比较基线，保留全部推送前检查。后续正常 `git push` 即可。
