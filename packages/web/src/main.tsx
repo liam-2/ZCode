@@ -558,6 +558,8 @@ export function createHomeOnlyWebRemoteControlServices(): RootServices {
     update: async () => {},
     updateDataBaseDir: async () => {},
     // 个性化指令编辑的是桌面 Host 的 ~/.zcode/AGENTS.md；未连接 bridge 前没有本机 Host，明确报错。
+    getRoundCompactor: unsupported("settingService.getRoundCompactor"),
+    setRoundCompactor: unsupported("settingService.setRoundCompactor"),
     getUserInstructions: unsupported("settingService.getUserInstructions"),
     saveUserInstructions: unsupported("settingService.saveUserInstructions"),
   };

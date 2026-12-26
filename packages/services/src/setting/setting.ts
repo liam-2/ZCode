@@ -1,4 +1,4 @@
-import type { AppSettings } from "@zcode/shared";
+import type { AppSettings, RoundCompactorSettings } from "@zcode/shared";
 import { ServiceChannels } from "@zcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
@@ -10,6 +10,8 @@ export type WorkspaceSettingsProjection = Pick<
 
 export interface ISettingService {
   get(): Promise<AppSettings>;
+  getRoundCompactor(): Promise<RoundCompactorSettings | null>;
+  setRoundCompactor(value: RoundCompactorSettings): Promise<void>;
   /** 完整连接映射写入必须传入原快照和操作版本；服务在锁内比较并递增版本。 */
   update(
     patch: Partial<AppSettings>,

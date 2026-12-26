@@ -4,6 +4,7 @@ import {
   appendRuntimeSkillsAnnouncement,
   persistAnnouncements,
 } from "./context-refresh.js";
+import { assertRoundLimit, resolveRoundPolicy } from "../../compact/round-policy.js";
 import { getTurnTools } from "./turn-tool-visibility.js";
 import { refreshOffPeakTurnAfterTakeover } from "../off-peak/turn.js";
 import { appendRuntimeAgentListing } from "../helpers/agent-listing.js";
@@ -170,6 +171,7 @@ export async function runRegularTurnLoop(
     });
     throwIfTurnAborted(state.turnAbortSignal);
 
+    const roundPolicy = resolveRoundPolicy(await this.readRoundCompactorConfig?.(), state.model);
     const rapidRefill = evaluateRapidRefill(state.compactTracking);
     const autoCompactOutcome = await this.autoCompactIfNeeded(
       state.turnTraceContext,
@@ -177,6 +179,7 @@ export async function runRegularTurnLoop(
       state.turnAbortSignal,
       {
         getAgentListingTools: () => tools,
+        ...(roundPolicy ? { roundPolicy } : {}),
         compactReason: CompactReason.ContextLimit,
         modelStepIndex: state.modelStepCount,
         phase: compactPhase,
@@ -247,6 +250,7 @@ export async function runRegularTurnLoop(
     // cache-control 必须在 projection 后统一设置，避免 raw synthetic entry 抢占缓存锚点。
     const providerProjection = prepared.projection;
     const { messages } = prepared.request;
+    assertRoundLimit(roundPolicy, messages);
     state.turnMachine = new TurnMachineImpl(
       state.turnMachine.startModelRequest(
         `${state.model.providerId}/${state.model.modelId}`,

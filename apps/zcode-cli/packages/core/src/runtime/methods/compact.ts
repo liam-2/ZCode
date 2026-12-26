@@ -25,6 +25,8 @@ import type { TurnResult, RunModelTextRequestOptions } from "../types.js";
 import type { Model } from "../deps.js";
 import type { ProviderContextUsageSnapshot } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { shouldCompactRounds } from "../../compact/round-policy.js";
+import { executeRoundCompact } from "../helpers/round-compact.js";
 import { autoCompactDecisionLogContext } from "./compact-log-context.js";
 import { resolveAutoCompactPolicyConfig } from "./model-token-limits.js";
 import type {
@@ -203,7 +205,12 @@ export async function autoCompactIfNeeded(
     hasEnoughHistory: hasEnoughRuntimeEntriesToCompact(activeEntries),
   });
 
-  if (!decision.shouldCompact) {
+  const { roundPolicy } = context;
+  const roundDue =
+    roundPolicy &&
+    decision.reason !== "circuit_breaker" &&
+    shouldCompactRounds(roundPolicy, activeMessages);
+  if (!decision.shouldCompact && !roundDue) {
     this.logger?.debug("Auto compact skipped", {
       ...traceContextToLogContext(turnTraceContext),
       event: "compact.auto.skipped",
@@ -247,6 +254,26 @@ export async function autoCompactIfNeeded(
   });
 
   try {
+    if (roundDue && roundPolicy) {
+      const usage =
+        config.contextWindow && config.contextWindow > 0
+          ? (decision.tokenCount * 100) / config.contextWindow
+          : undefined;
+      const changed = await executeRoundCompact(
+        this,
+        turnTraceContext,
+        events,
+        abortSignal,
+        context,
+        decision.shouldCompact ? { ...roundPolicy, strategy: "summary" } : roundPolicy,
+        usage,
+      );
+      if (changed) {
+        this.autoCompactConsecutiveFailures = 0;
+        return "compacted";
+      }
+      return "skipped";
+    }
     const compactResult = await this.compactActiveConversation(
       undefined,
       turnTraceContext,

@@ -2,8 +2,14 @@
  * useSettingService —— 设置服务 hooks
  */
 import { useState, useEffect, useCallback } from "react";
-import { APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL, type AppSettings } from "@zcode/shared";
+import {
+  APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL,
+  defaultRoundCompactorSettings,
+  type AppSettings,
+  type RoundCompactorSettings,
+} from "@zcode/shared";
 import type { IServiceAccessor, ISettingService } from "@zcode/services";
+import { useProviderSettingsServiceView } from "./useProviderSettingsView.js";
 import { useServices } from "./useServices.js";
 import { usePlatform } from "./usePlatform.js";
 
@@ -199,6 +205,42 @@ export function useSettings(options: { cacheKey?: string; services?: IServiceAcc
     error: snapshot.error,
     update,
     refresh,
+  };
+}
+
+/** CLI 配置独立于 AppSettings；草稿只属于当前设备及当前已挂载页面。 */
+export function useRoundCompactor() {
+  const { settingService, providerSettingsService } = useServices();
+  // 根快照可能属于另一设备。与模型供应商设置共用当前 Host 的实时订阅，所有规则共享一次读取。
+  const catalog = useProviderSettingsServiceView(providerSettingsService);
+  const [request, setRequest] = useState(0);
+  const [snapshot, setSnapshot] = useState<{
+    owner: ISettingService;
+    config: RoundCompactorSettings | null;
+  }>();
+  useEffect(() => {
+    let current = true;
+    void settingService.getRoundCompactor().then(
+      (config) => {
+        if (current)
+          setSnapshot({ owner: settingService, config: config ?? defaultRoundCompactorSettings });
+      },
+      () => {
+        if (current) setSnapshot({ owner: settingService, config: null });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [settingService, request]);
+  return {
+    catalog,
+    config: snapshot?.owner === settingService ? snapshot.config : undefined,
+    retry() {
+      setSnapshot(undefined);
+      setRequest((value) => value + 1);
+    },
+    save: (config: RoundCompactorSettings) => settingService.setRoundCompactor(config),
   };
 }
 

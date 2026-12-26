@@ -527,6 +527,16 @@ export function hasDefaultConfigFile(): boolean {
   return existsSync(getDefaultConfigPath());
 }
 
+/** 按模型步骤重读用户设置，不沿用启动快照；规则的版本和结构由 core 校验。 */
+export async function readRoundCompactorConfigFromFile(filePath: string): Promise<unknown> {
+  try {
+    return (await readJsonConfigFile(filePath)).roundCompactor;
+  } catch {
+    // 用户设置缺失或暂时不可读时仅停用本步规则，不能让解析错误携带配置原文进入日志。
+    return undefined;
+  }
+}
+
 async function readJsonConfigFile(filePath: string): Promise<Record<string, unknown>> {
   let content: string;
   try {

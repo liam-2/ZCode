@@ -201,6 +201,7 @@ export interface AgentRuntimeTurnMethods {
     turnTraceContext: TraceContext,
     events: SessionEvent[],
     options?: {
+      round?: import("../compact/round-selection.js").RoundCompactPlan;
       abortSignal?: AbortSignal;
       compactContextTelemetry?: {
         inputTokens: number;
@@ -368,6 +369,7 @@ export interface AgentRuntimeTurnMethods {
       created?: number;
       model?: Model;
       operationId?: string;
+      roundMessageIds?: readonly MessageId[];
       leadingReminderEntries?: readonly RuntimeMessageEntry[];
       postCompactReminderEntries?: readonly RuntimeMessageEntry[];
       toolSearchDelivery?: ToolSearchDelivery;

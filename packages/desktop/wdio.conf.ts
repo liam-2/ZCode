@@ -5363,7 +5363,7 @@ export const config: WebdriverIO.Config = {
       browserVersion: ELECTRON_VERSION,
       "wdio:electronServiceOptions": {
         appArgs: [
-          ...(E2E_PACKAGED_APP_BINARY_PATH ? [] : [`--app=${E2E_APP_ENTRY_POINT}`]),
+          ...(E2E_PACKAGED_APP_BINARY_PATH ? [] : [`--app=${E2E_APP_ENTRY_POINT}`, "--no-shell-registration"]),
           "--no-sandbox",
           // 语音输入 E2E（docs/chat/composer-voice-input.md）：用 Chromium 假麦克风设备，
           // 不访问真实设备，也不弹出系统授权；其他用例不调用 getUserMedia，不受影响。

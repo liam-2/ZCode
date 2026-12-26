@@ -1376,6 +1376,7 @@ describe("session fork history", () => {
         auto: false,
         metadata: {
           compactLeadingMessageIds: [leadingId, "msg_parent_only" as MessageId],
+          compactRoundMessageIds: [summaryId, "msg_parent_only" as MessageId, leadingId],
         },
       } as MessagePart,
       {
@@ -1390,7 +1391,10 @@ describe("session fork history", () => {
     );
     // 旧版本 fork 原样复制 metadata；映射不到的声明只影响公告位置，不能阻断 fork。
     expect(cloned).toMatchObject({
-      metadata: { compactLeadingMessageIds: ["msg_child_announcement"] },
+      metadata: {
+        compactLeadingMessageIds: ["msg_child_announcement"],
+        compactRoundMessageIds: ["msg_child_summary", "msg_child_announcement"],
+      },
     });
   });
 

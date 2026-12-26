@@ -12,6 +12,7 @@ export type SettingsSectionId =
   | "dataSync"
   | "personalization"
   | "memory"
+  | "roundCompactor"
   | "plugin"
   | "mcp"
   | "skill"
@@ -97,6 +98,7 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "dataSync" ||
     value === "personalization" ||
     value === "memory" ||
+    value === "roundCompactor" ||
     value === "plugin" ||
     value === "mcp" ||
     value === "skill" ||

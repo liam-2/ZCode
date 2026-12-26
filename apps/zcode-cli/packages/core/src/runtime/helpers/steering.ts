@@ -254,12 +254,13 @@ export function clonePartForFork(
     if (cloned.tail_start_id) {
       cloned.tail_start_id = mapMessage(cloned.tail_start_id, "compaction tail_start_id");
     }
-    const leadingIds: unknown = cloned.metadata?.compactLeadingMessageIds;
-    if (Array.isArray(leadingIds)) {
-      // 旧版本 fork 原样复制 metadata，可能留下父会话 ID；声明只影响公告位置，映射不到的丢弃，不阻断 fork。
+    for (const key of ["compactLeadingMessageIds", "compactRoundMessageIds"] as const) {
+      const ids: unknown = cloned.metadata?.[key];
+      if (!Array.isArray(ids)) continue;
+      // 旧版本 fork 原样复制 metadata，可能留下父会话 ID；仅回放属于新分支的公告和分段历史。
       cloned.metadata = {
         ...cloned.metadata,
-        compactLeadingMessageIds: leadingIds.flatMap((id) => {
+        [key]: ids.flatMap((id) => {
           const mapped = messageIdMap.get(id);
           return mapped ? [mapped] : [];
         }),

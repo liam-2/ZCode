@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { seedReplayProvider } from "#e2e/helpers/model-provider-restart";
 import {
   TID_SETTINGS_PAGE,
   TID_SETTINGS_SECTION_NAV,
@@ -137,6 +138,70 @@ describe("设置项模糊搜索", () => {
     expect(await input().getValue()).toBe("");
     await browser.keys("Escape");
     await $('[data-testid="settings-search-dialog"]').waitForDisplayed({ reverse: true });
+  });
+
+  it("轮次压缩：搜索定位、校验规则，保存后重新进入读取配置", async () => {
+    const id = "settings.roundCompactor.enabled";
+    await openSearch();
+    await input().setValue("启用自动压缩");
+    await result(id).click();
+    await expectLocated(id);
+    expect(await page().getAttribute("data-active-section")).toBe("roundCompactor");
+    const save = () => $('[data-testid="round-compactor-save"]');
+    const rules = () => $$("[data-round-rule]");
+    const count = await rules().length;
+    await clickTestIdByDom("round-compactor-add");
+    const added = rules()[count];
+    if (!added) throw new Error("Missing added round compactor rule");
+    const provider = added.$('[data-route="provider"]');
+    const model = added.$('[data-route="model"]');
+    await provider.click();
+    const choice = (id: string) => $(`[data-route-option="${id}"]`);
+    await choice("*").waitForDisplayed();
+    const seed = (name: string, models: string[]) =>
+      seedReplayProvider({
+        id: "round-live-provider",
+        name,
+        models,
+        apiKey: "e2e-placeholder",
+        baseURL: "http://127.0.0.1:1/v1",
+      });
+    await seed("Live Provider", ["round-first"]);
+    await choice("round-live-provider").waitForDisplayed({ timeout: 15000 });
+    expect(await choice("round-live-provider").getText()).toContain("Live Provider");
+    await choice("round-live-provider").click();
+    await model.click();
+    await choice("round-first").waitForDisplayed();
+    await seed("Updated Provider", ["round-second"]);
+    await choice("round-second").waitForDisplayed({ timeout: 15000 });
+    expect(await choice("round-first").isExisting()).toBe(false);
+    await choice("round-second").click();
+    expect(await provider.getText()).toContain("Updated Provider");
+    await added.$('[name="trigger"]').setValue("20");
+    await save().click();
+    await $('[data-testid="round-compactor-error"]').waitForDisplayed();
+    await added.$('[name="trigger"]').setValue("100");
+    await added.$('[role="switch"]').click();
+    await save().click();
+    await $('[data-testid="round-compactor-saved"]').waitForDisplayed();
+    await clickTestIdByDom(testId(TID_SETTINGS_SECTION_NAV, "general"));
+    await clickTestIdByDom(testId(TID_SETTINGS_SECTION_NAV, "roundCompactor"));
+    await save().waitForDisplayed();
+    const restored = rules()[count];
+    if (!restored) throw new Error("Missing restored round compactor rule");
+    expect(await restored.$('[data-route="provider"]').getAttribute("data-route-id")).toBe(
+      "round-live-provider",
+    );
+    expect(await restored.$('[data-route="model"]').getAttribute("data-route-id")).toBe(
+      "round-second",
+    );
+    expect(await restored.$('[name="trigger"]').getValue()).toBe("100");
+    expect(await restored.$('[role="switch"]').getAttribute("aria-checked")).toBe("false");
+    await restored.$("[data-remove-rule]").click();
+    expect(await rules().length).toBe(count);
+    await save().click();
+    await $('[data-testid="round-compactor-saved"]').waitForDisplayed();
+    await clickTestIdByDom(testId(TID_SETTINGS_SECTION_NAV, "general"));
   });
 
   it("SS04：高亮自动消失，重复命中重新计时且保留焦点和位置", async () => {

@@ -4106,6 +4106,70 @@ const enUS: Record<string, string> = {
   "settings.replyLanguageSaveError": "Could not save the reply language",
   "settings.replyLanguageLocalOnly":
     "The reply language can only be set on the local desktop. Open Settings → Behavior and tools in the desktop app.",
+  "settings.roundCompactor.title": "Round compaction",
+  "settings.roundCompactor.heading": "Compaction policy",
+  "settings.roundCompactor.enabled": "Automatic compaction",
+  "settings.roundCompactor.enabledHint":
+    "Only enabled rules apply. Assistant messages, including tool calls, count toward the limit.",
+  "settings.roundCompactor.strategy": "Mode",
+  "settings.roundCompactor.strategyHint": "Hybrid, merge original text or summarize with a model",
+  "settings.roundCompactor.hybrid": "Hybrid",
+  "settings.roundCompactor.merge": "Merge text",
+  "settings.roundCompactor.summary": "Summarize",
+  "settings.roundCompactor.hybridHint":
+    "Merge text first and summarize when context usage is high.",
+  "settings.roundCompactor.mergeHint":
+    "Combine older messages without a summary request. The text still uses context.",
+  "settings.roundCompactor.summaryHint":
+    "Summarize older messages with a model. This may incur costs and omit details.",
+  "settings.roundCompactor.dynamicRetain": "Dynamic retention",
+  "settings.roundCompactor.dynamicRetainHint":
+    "Keep more recent messages when context space allows.",
+  "settings.roundCompactor.summaryPercent": "Summarize at (%)",
+  "settings.roundCompactor.summaryPercentHint": "Context usage threshold for hybrid mode.",
+  "settings.roundCompactor.retain": "Default minimum",
+  "settings.roundCompactor.retainHint":
+    "Minimum recent assistant messages when the rule has no override.",
+  "settings.roundCompactor.protectTask": "Protect current task",
+  "settings.roundCompactor.protectTaskHint":
+    "Preserve the original request that started the current task.",
+  "settings.roundCompactor.protectUsers": "Recent user messages",
+  "settings.roundCompactor.protectUsersHint": "Keep the last 0–100 user messages verbatim.",
+  "settings.roundCompactor.segmentHistory": "Segment history",
+  "settings.roundCompactor.segmentHistoryHint":
+    "Keep older summaries separate to avoid repeatedly compressing them.",
+  "settings.roundCompactor.historySegments": "Older summaries",
+  "settings.roundCompactor.historySegmentsHint":
+    "Number of older summaries to retain separately (1–100).",
+  "settings.roundCompactor.pin": "Start a message with [keep] to preserve its original wording.",
+  "settings.roundCompactor.rules": "Provider and model rules",
+  "settings.roundCompactor.rulesHint":
+    "Choose or type IDs. Use * for any value. Leave the minimum blank to use the default.",
+  "settings.roundCompactor.catalogError": "Could not load provider catalog.",
+  "settings.roundCompactor.anyProvider": "All providers",
+  "settings.roundCompactor.anyModel": "All models",
+  "settings.roundCompactor.choose": "Select…",
+  "settings.roundCompactor.searchId": "Search by name or enter an ID",
+  "settings.roundCompactor.manualId": "Use custom ID:",
+  "settings.roundCompactor.notListed": "This ID is not in the current catalog. Its value is preserved.",
+  "settings.roundCompactor.add": "Add rule",
+  "settings.roundCompactor.rule": "Rule {index}",
+  "settings.roundCompactor.provider": "Provider",
+  "settings.roundCompactor.model": "Model",
+  "settings.roundCompactor.limit": "Hard limit",
+  "settings.roundCompactor.minimum": "Minimum",
+  "settings.roundCompactor.trigger": "Trigger",
+  "settings.roundCompactor.invalidRule":
+    "Rule {index}: Enter both IDs and whole numbers with 1 ≤ minimum < trigger ≤ limit ≤ 100000.",
+  "settings.roundCompactor.invalid":
+    "Use whole numbers: 1–100 for usage and summaries, 0–100 for user messages, and 1–100000 for the default minimum.",
+  "settings.roundCompactor.saved": "Compaction policy saved",
+  "settings.roundCompactor.dirty": "Unsaved changes",
+  "settings.roundCompactor.saveFailed":
+    "Could not save. Your changes are still on this page. Try again.",
+  "settings.roundCompactor.loadFailed":
+    "Could not load the policy. Check your CLI configuration and try again.",
+  "settings.roundCompactor.empty": "No rules yet. Round compaction will not run.",
   "settings.memory": "Memory",
   "settings.personalization.title": "Personalization",
   "settings.personalization.description":

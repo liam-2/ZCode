@@ -98,6 +98,7 @@ import { SegmentPill } from "@/settings/PluginStoreListView.js";
 import { PluginsSection } from "@/settings/PluginsSection.js";
 import { HooksSection } from "@/settings/HooksSection.js";
 import { WorkspaceFileSearchSection } from "@/settings/WorkspaceFileSearchSection.js";
+import { RoundCompactorSection } from "@/settings/RoundCompactorSection.js";
 import { MemorySettingsPage } from "@/settings/MemorySettingsSection.js";
 import { PersonalizationSection } from "@/settings/PersonalizationSection.js";
 import { BrowserSettingsSection } from "@/settings/BrowserSettingsSection.js";
@@ -2138,6 +2139,10 @@ export function SettingsPage({
                               settingService={localHostServices.settingService}
                               isDesktop={Boolean(isDesktop)}
                             />
+                          ) : activeSection === "roundCompactor" ? (
+                            <ServiceProvider services={localHostServices}>
+                              <RoundCompactorSection />
+                            </ServiceProvider>
                           ) : activeSection === "memory" ? (
                             <MemorySettingsPage
                               workspacePath={activeWorkspacePath}

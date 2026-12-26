@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as executionAdapters from "@zcode/adapters/exec";
 import { createSqliteSessionStore } from "@zcode/adapters/storage";
@@ -32,6 +32,45 @@ vi.mock("../src/model-factory.js", async (importOriginal) => ({
 }));
 
 describe("ZCode App Provider Registry runtime", () => {
+  it.each([false, true])("仅重读用户轮次压缩设置 skipUserConfig=%s", async (skipUserConfig) => {
+    const root = await mkdtemp(join(tmpdir(), "registry-round-settings-"));
+    const userConfigPath = join(root, "user.json");
+    const projectConfigPath = join(root, "project.json");
+    const sessionStore = await createSqliteSessionStore({ dbPath: ":memory:" });
+    try {
+      await writeFile(projectConfigPath, JSON.stringify({ roundCompactor: { enabled: true } }));
+      const app = await createZCodeApp({
+        env: {},
+        modelAdapter: fakeModelAdapter(),
+        providerRegistry: new ProviderRegistry([provider()]),
+        runtimeConfig: { mcp: { enabled: false }, workingDirectory: root, storage: { dir: root } },
+        userConfigPath,
+        projectConfigPath,
+        skipUserConfig,
+        sessionStore,
+      });
+      try {
+        const read = app.runtime["readRoundCompactorConfig"];
+        if (skipUserConfig) {
+          expect(read).toBeUndefined();
+          return;
+        }
+        await expect(read!()).resolves.toBeUndefined();
+        for (const enabled of [true, false]) {
+          await writeFile(userConfigPath, JSON.stringify({ roundCompactor: { enabled } }));
+          await expect(read!()).resolves.toEqual({ enabled });
+        }
+        await rm(userConfigPath);
+        await expect(read!()).resolves.toBeUndefined();
+      } finally {
+        await app.close?.();
+      }
+    } finally {
+      sessionStore.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it.each(["", "   ", "high", "invalid"])(
     "同名模型跨 Provider 命令通过真实 Registry/facade 校验 thought=%j",
     async (thought) => {

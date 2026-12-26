@@ -297,6 +297,7 @@ export async function persistCompactSummary(
     created?: number;
     model?: Model;
     operationId?: string;
+    roundMessageIds?: readonly MessageId[];
     leadingReminderEntries?: readonly RuntimeMessageEntry[];
     postCompactReminderEntries?: readonly RuntimeMessageEntry[];
     toolSearchDelivery?: ToolSearchDelivery;
@@ -364,8 +365,17 @@ export async function persistCompactSummary(
         tail_start_id: compactBoundary.lastSummarizedMessageId,
         compactBoundary,
         operationId: options?.operationId,
-        ...(leading.length > 0
-          ? { metadata: { compactLeadingMessageIds: leading.map((record) => record.info.id) } }
+        ...(leading.length > 0 || options?.roundMessageIds
+          ? {
+              metadata: {
+                ...(leading.length
+                  ? { compactLeadingMessageIds: leading.map((record) => record.info.id) }
+                  : {}),
+                ...(options?.roundMessageIds
+                  ? { compactRoundMessageIds: options.roundMessageIds }
+                  : {}),
+              },
+            }
           : {}),
       },
     ],

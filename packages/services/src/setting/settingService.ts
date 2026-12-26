@@ -7,6 +7,7 @@ import type {
   ProviderFamilyConnectionSelectionSettings,
 } from "@zcode/shared";
 import {
+  roundCompactorSettingsSchema,
   appSettingsPatchSchema,
   appSettingsSchema,
   DATA_BASE_DIR_MIGRATION_CORRUPT_ERROR_CODE,
@@ -26,6 +27,7 @@ import {
   CorruptDataDirectoryTarget,
   copyDataDirectory,
   getAgentUserInstructionsFilePath,
+  getProviderWorkspaceConfigDir,
   getDataBaseDir,
   validateDataBaseDirTarget,
   verifyDataDirectoryMigrationOnStartup,
@@ -33,6 +35,8 @@ import {
 import { isEffectiveDevelopmentNodeEnv } from "../runtime-tools/nodeEnv.js";
 import { maybeThrowInjectedFsFault } from "../fs/fsFaultInjection.js";
 import {
+  readJsonObjectFileForUpdate,
+  updateJsonObjectFile,
   atomicWriteText,
   withAtomicFileLock,
   type AtomicWriteTextOptions,
@@ -292,6 +296,8 @@ export function createSettingServiceWithMigrations(dependencies: SettingServiceD
   // 原因：每次 IO 动态读 HOME 会让旧异步投影写进后来实例的目录。
   // 在实例创建时取值，既支持测试/Host 注入，也让读取、文件锁与替换始终同源。
   const settingsFile = bootstrapSettingsFile();
+  // Agent 子进程按数据根设置 HOME，不能用桌面启动目录推断 CLI 配置位置。
+  const cliConfig = join(getProviderWorkspaceConfigDir(), "config.json");
   // 个性化指令文件与 settingsFile 同理：实例创建时取值，读取与写入始终同源。
   const userInstructionsFile = getAgentUserInstructionsFilePath();
   // 修复原因（评审 CR-01）：atomicWriteText 只保证单次替换完整，不保证多次保存的提交顺序；
@@ -525,6 +531,21 @@ export function createSettingServiceWithMigrations(dependencies: SettingServiceD
         throw new Error("Use the Desktop data directory migration command");
       }
       await migrateDataBaseDir(newDir);
+    },
+
+    async getRoundCompactor() {
+      const { roundCompactor } = await readJsonObjectFileForUpdate(cliConfig);
+      return roundCompactor === undefined
+        ? null
+        : roundCompactorSettingsSchema.parse(roundCompactor);
+    },
+
+    async setRoundCompactor(value) {
+      const roundCompactor = roundCompactorSettingsSchema.parse(value);
+      await mkdir(dirname(cliConfig), { recursive: true });
+      await withAtomicFileLock(cliConfig, () =>
+        updateJsonObjectFile(cliConfig, (current) => ({ ...current, roundCompactor })),
+      );
     },
 
     async getUserInstructions(): Promise<{ content: string; filePath: string }> {

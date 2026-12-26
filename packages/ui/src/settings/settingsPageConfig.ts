@@ -17,6 +17,7 @@ import {
   AlarmClock,
   Anchor,
   Brain,
+  FoldVertical,
   Blocks,
   Globe2,
   Cable,
@@ -99,6 +100,13 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     id: "memory",
     icon: Brain,
     titleId: "settings.memory",
+    groupId: "agentCapabilities",
+  },
+  {
+    id: "roundCompactor",
+    icon: FoldVertical,
+    titleId: "settings.roundCompactor.title",
+    contentTitleId: "settings.roundCompactor.heading",
     groupId: "agentCapabilities",
   },
   {

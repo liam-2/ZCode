@@ -390,6 +390,8 @@ export interface AgentRuntimeDeps {
   resolveEffectiveModelSelection?: EffectiveModelSelectionResolver;
   modelIoDir?: string;
   providerRuntimeHeadersPort?: ProviderRuntimeHeadersPort;
+  /** 每步读取用户轮次压缩设置的原始值；未配置或不可读时返回 undefined。 */
+  readRoundCompactorConfig?: () => Promise<unknown>;
   /** 回复语言来源：Host 的回复语言设置，只给主线程注入；没有设置时为 null（runtime 发清除公告），读取失败时 reject（runtime 跳过本次公告）。见 docs/i18n/agent-reply-language.md。 */
   readReplyLanguage?: (input: {
     sessionId: SessionId;

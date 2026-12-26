@@ -590,6 +590,8 @@ export interface CompactionPart {
 export interface CompactionPartMetadata {
   /** summary 之前的请求前公告；冷恢复放回 summary 之前，切片之后的保留段时跳过。 */
   compactLeadingMessageIds?: MessageId[];
+  /** 分段压缩后按模型可见顺序保留的历史引用；旧记录继续使用连续尾段。 */
+  compactRoundMessageIds?: readonly MessageId[];
 }
 
 export type TimelinePartDisplay = "separator" | "worklog";

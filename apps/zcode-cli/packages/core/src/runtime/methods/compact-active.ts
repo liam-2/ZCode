@@ -1,4 +1,4 @@
-import type { ModelToolContract } from "@zcode/contracts";
+import { assertRoundLimit } from "../../compact/round-policy.js";
 import { SEND_MESSAGE_TOOL_NAME } from "@zcode/contracts";
 import { buildToolSearchAnnouncement } from "../../tool/search/exposure.js";
 import { buildCompactTaskStatusEntries } from "../helpers/compact-task-status.js";
@@ -14,8 +14,6 @@ import {
 } from "../../tool/search/history.js";
 import { collectRuntimeAgentListing } from "../helpers/agent-listing.js";
 import {
-  CompactPhase,
-  CompactReason,
   CompactTrigger,
   CompactTimelineStatus,
   SessionEventType,
@@ -108,25 +106,7 @@ export async function compactActiveConversation(
   customInstructions: string | undefined,
   turnTraceContext: TraceContext,
   events: SessionEvent[],
-  options: {
-    abortSignal?: AbortSignal;
-    compactContextTelemetry?: {
-      inputTokens: number;
-      policyContextWindowTokens: number;
-      thresholdTokens?: number;
-      tokenSource: "estimate" | "provider_usage";
-    };
-    autoCompactThreshold?: number;
-    compactReason?: CompactReason;
-    initialPromptTooLongCause?: unknown;
-    phase?: CompactPhase;
-    sourceCommandId?: string;
-    trigger?: CompactTrigger;
-    model?: Model;
-    agentListingTools?: readonly { name: string }[];
-    activeEntries?: readonly RuntimeMessageEntry[];
-    getContinuationTools?: () => readonly ModelToolContract[];
-  } = {},
+  options: NonNullable<Parameters<AgentRuntimeInternal["compactActiveConversation"]>[3]> = {},
 ): Promise<{
   displayText: string;
   entries: readonly RuntimeMessageEntry[];
@@ -177,25 +157,7 @@ async function compactActiveConversationImpl(
   customInstructions: string | undefined,
   turnTraceContext: TraceContext,
   events: SessionEvent[],
-  options: {
-    abortSignal?: AbortSignal;
-    compactContextTelemetry?: {
-      inputTokens: number;
-      policyContextWindowTokens: number;
-      thresholdTokens?: number;
-      tokenSource: "estimate" | "provider_usage";
-    };
-    autoCompactThreshold?: number;
-    compactReason?: CompactReason;
-    initialPromptTooLongCause?: unknown;
-    phase?: CompactPhase;
-    sourceCommandId?: string;
-    trigger?: CompactTrigger;
-    model?: Model;
-    agentListingTools?: readonly { name: string }[];
-    activeEntries?: readonly RuntimeMessageEntry[];
-    getContinuationTools?: () => readonly ModelToolContract[];
-  } = {},
+  options: NonNullable<Parameters<AgentRuntimeInternal["compactActiveConversation"]>[3]> = {},
 ): Promise<{
   displayText: string;
   entries: readonly RuntimeMessageEntry[];
@@ -218,12 +180,21 @@ async function compactActiveConversationImpl(
     ...(options.activeEntries ?? this.messageHistory.borrowReadOnlyRuntimeEntries()),
   ];
   const useMidConversationSystem = shouldUseMidConversationSystem(this.config, compactModel);
-  const initialSelection = selectInitialCompactEntriesForActiveConversation({
-    activeEntries,
-    initialPromptTooLongCause: options.initialPromptTooLongCause,
-    trigger,
-    useMidConversationSystem,
-  });
+  const round = options.round;
+  const snapshot = round ? [...this.messageHistory.borrowReadOnlyRuntimeEntries()] : undefined;
+  const initialSelection = round
+    ? {
+        entriesForSummary: round.entriesForSummary,
+        preservedEntries: round.preservedEntries,
+        groupsPreserved: round.totalGroups - (round.lastGroup - round.firstGroup + 1),
+        totalGroups: round.totalGroups,
+      }
+    : selectInitialCompactEntriesForActiveConversation({
+        activeEntries,
+        initialPromptTooLongCause: options.initialPromptTooLongCause,
+        trigger,
+        useMidConversationSystem,
+      });
   let currentSelection = initialSelection;
   let preservedEntries = currentSelection.preservedEntries;
   const initialEntriesForSummary = currentSelection.entriesForSummary;
@@ -232,7 +203,7 @@ async function compactActiveConversationImpl(
   const preCompactTokenCount = estimateRuntimeEntryTokens(activeEntries, {
     useMidConversationSystem,
   });
-  const maxAttempts = trigger === CompactTrigger.Auto ? AUTO_COMPACT_MAX_ATTEMPTS : 1;
+  const maxAttempts = trigger === CompactTrigger.Auto && !round ? AUTO_COMPACT_MAX_ATTEMPTS : 1;
   let attempt = 1;
   const compactTimeline: CompactTimelineContext = {
     operationId: `cmp_${crypto.randomUUID()}`,
@@ -246,7 +217,7 @@ async function compactActiveConversationImpl(
     preCompactTokenCount,
   };
 
-  if (!hasEnoughRuntimeEntriesToCompact(entriesForSummary)) {
+  if (!round && !hasEnoughRuntimeEntriesToCompact(entriesForSummary)) {
     const skippedPayload = this.buildCompactTimelinePayload(compactTimeline, {
       endedAt: Date.now(),
       replace: true,
@@ -299,10 +270,12 @@ async function compactActiveConversationImpl(
         },
       });
       const compactPrompt = buildCompactPrompt(customInstructions);
-      let result: RuntimeModelTextResult;
+      let result: RuntimeModelTextResult | undefined;
       let compactPromptTooLongAttempts = 0;
       let stripMediaForSummary = false;
       const reselectEntriesAfterPromptTooLong = (cause: unknown): boolean => {
+        // 分段计划与持久化区间是一一对应的，超窗不能回退成普通全前缀重选。
+        if (round) return false;
         const reselected = selectCompactEntriesAfterPromptTooLong({
           currentGroupsPreserved: currentSelection.groupsPreserved,
           entries: activeEntries,
@@ -338,7 +311,7 @@ async function compactActiveConversationImpl(
         return true;
       };
 
-      while (true) {
+      while (!round?.transcript) {
         const prepared = prepareRuntimeProviderRequest(this, {
           model: compactModel,
           tools: compactCandidates,
@@ -383,6 +356,7 @@ async function compactActiveConversationImpl(
           logCompactMediaRetryProjection(this.logger, modelTraceContext, mediaProjection);
         }
 
+        assertRoundLimit(round?.policy, projectedRequestMessages);
         const modelRequestEvent = this.createEvent(
           SessionEventType.ModelRequest,
           {
@@ -506,7 +480,8 @@ async function compactActiveConversationImpl(
         break;
       }
 
-      const summary = formatCompactSummaryOrThrow(this, result, modelTraceContext);
+      const summary =
+        round?.transcript ?? formatCompactSummaryOrThrow(this, result!, modelTraceContext);
       const persistedSummary = summary;
       // 修复原因：文件恢复曾用读取状态里缓存的视图，补回的可能是旧内容或片段；现在重读当前文件。
       // plan 文件、补回文件和指令文件互不依赖，并行读取。
@@ -638,31 +613,36 @@ async function compactActiveConversationImpl(
         ...(compactSessionStart.entry ? [compactSessionStart.entry] : []),
       ];
 
-      const modelCompleteEvent = this.createEvent(
-        SessionEventType.ModelComplete,
-        {
-          content: summary,
-          stopReason: result.finishReason,
-          usage: result.usage,
-          querySource: "compact",
-          toolCallCount: 0,
-        },
-        modelTraceContext,
-      );
-      await this.appendEvent(modelCompleteEvent, modelTraceContext);
-      events.push(modelCompleteEvent);
+      if (result) {
+        const modelCompleteEvent = this.createEvent(
+          SessionEventType.ModelComplete,
+          {
+            content: summary,
+            stopReason: result.finishReason,
+            usage: result.usage,
+            querySource: "compact",
+            toolCallCount: 0,
+          },
+          modelTraceContext,
+        );
+        await this.appendEvent(modelCompleteEvent, modelTraceContext);
+        events.push(modelCompleteEvent);
+      }
 
       const summaryMessageId = createMessageId();
-      const summaryMessageContent = buildCompactSummaryMessage(persistedSummary, {
-        // 与 summary 之前的请求前公告用同一判定：保留段非空。
-        preservedMessagesKept: preservedEntries.length > 0,
-        suppressFollowup: true,
-      });
+      const summaryMessageContent =
+        round?.transcript ??
+        buildCompactSummaryMessage(persistedSummary, {
+          // 与 summary 之前的请求前公告用同一判定：保留段非空。
+          preservedMessagesKept: preservedEntries.length > 0,
+          suppressFollowup: true,
+        });
       const preservation = this.sessionStore
         ? await selectPersistedCompactTail({
             sessionStore: this.sessionStore,
             sessionId: this.sessionId,
             groupsPreserved: currentSelection.groupsPreserved,
+            round,
             summaryMessageId,
           })
         : { keptMessageCount: countCompactPreservedRuntimeMessages(preservedEntries) };
@@ -682,12 +662,13 @@ async function compactActiveConversationImpl(
       const postCompactEntries = buildPostCompactRuntimeEntries(activeEntries, summaryEntry, {
         leadingReminderEntries: leadingEntries,
         postCompactReminderEntries: postCompactAttachmentEntries,
+        summaryIndex: round?.insertAt,
         preservedEntries,
       });
       const truePostCompactTokenCount = estimateRuntimeEntryTokens(postCompactEntries, {
         useMidConversationSystem,
       });
-      const providerPostCompactTokenCount = getUsageTotalTokens(result.usage);
+      const providerPostCompactTokenCount = result ? getUsageTotalTokens(result.usage) : 0;
       const compactBoundary = buildManualCompactBoundary({
         ...discovery,
         autoCompactThreshold: options.autoCompactThreshold,
@@ -714,6 +695,16 @@ async function compactActiveConversationImpl(
             : undefined,
       });
 
+      if (snapshot) {
+        throwIfTurnAborted(options.abortSignal);
+        const current = this.messageHistory.borrowReadOnlyRuntimeEntries();
+        if (
+          snapshot.length !== current.length ||
+          snapshot.some((entry, i) => current[i] !== entry)
+        ) {
+          throw new Error("Round compact history changed before commit");
+        }
+      }
       // 发现检查点跟随 summary 原子保存；持久化成功后才替换 Runtime 历史。
       await this.persistCompactSummary(
         summaryMessageId,
@@ -725,6 +716,7 @@ async function compactActiveConversationImpl(
           created: compactCreated,
           model: compactModel,
           operationId: compactTimeline.operationId,
+          roundMessageIds: preservation.roundMessageIds,
           leadingReminderEntries: leadingEntries,
           postCompactReminderEntries: postCompactAttachmentEntries,
           toolSearchDelivery,

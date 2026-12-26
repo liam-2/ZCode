@@ -2,6 +2,8 @@
 
 ## 规则与所有者
 
+- Windows 未打包版带 `--no-shell-registration` 启动时不接管现有 zcode 协议或资源管理器菜单；切换语言也不重新注册。未传入参数及已打包版本行为不变。
+
 - macOS 开发启动脚本 `packages/desktop/scripts/dev.mjs` 指定仓库根目录下的
   `.zcode-runtime/desktop-dev` 为 Electron 开发副本目录。
 - `prepareDevElectronAppBundle` 通过现有 `runtimeRoot` 参数接收目录，并负责创建、

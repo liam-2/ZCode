@@ -463,6 +463,7 @@ export function createConfigPort(initial?: RuntimeConfigPatch): ConfigPort {
 // Re-export adapters and factory
 export {
   loadFileConfig,
+  readRoundCompactorConfigFromFile,
   getDefaultConfigPath,
   hasDefaultConfigFile,
   resolvePath,

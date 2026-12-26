@@ -312,6 +312,8 @@ export const ZCodeConfigFileSchema = z
     ui: uiSchema.optional(),
     toolConcurrency: toolConcurrencySchema.optional(),
     modelAnomalyGuard: modelAnomalyGuardSchema.optional(),
+    // 只声明用户配置字段，不并入 RuntimeConfig；每步重读后由 core 独立校验。
+    roundCompactor: z.unknown().optional(),
     hooks: hooksSchema.optional(),
   })
   .passthrough();

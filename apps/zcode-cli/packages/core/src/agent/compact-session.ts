@@ -19,6 +19,35 @@ export function compactActiveSessionMessages(
   ];
   if (!includePreservedSegment) return activeMessages;
 
+  const summary = messages[boundaryIndex]!;
+  const part = summary.parts.find(
+    (candidate) => candidate.type === "compaction" && candidate.compactBoundary,
+  );
+  const order: unknown =
+    part?.type === "compaction" ? part.metadata?.compactRoundMessageIds : undefined;
+  if (
+    Array.isArray(order) &&
+    order.every((id) => typeof id === "string") &&
+    order.includes(summary.info.id) &&
+    new Set(order).size === order.length
+  ) {
+    // 只从当前分支、当前断点之前找记录。重放原 ID 的显式顺序，不能按数据库时间重排旧摘要。
+    const byId = new Map(
+      messages.slice(0, boundaryIndex + 1).map((message) => [message.info.id, message]),
+    );
+    return [
+      ...activeMessages.slice(0, activeMessages.indexOf(summary)),
+      ...(order as MessageId[]).flatMap((id) => {
+        const item = byId.get(id);
+        return item &&
+          (isCompactPreservableSessionMessage(item) || compactBoundaryFromMessage(item))
+          ? [cloneCompactPreservedSessionMessage(item)]
+          : [];
+      }),
+      ...messages.slice(boundaryIndex + 1),
+    ];
+  }
+
   const boundary = compactBoundaryFromMessage(messages[boundaryIndex]!);
   const preservedMessages = compactPreservedSegmentMessages(messages, boundaryIndex);
   if (!boundary?.preservedSegment || preservedMessages.length === 0) {

@@ -4,6 +4,7 @@ import { withFileLock } from "@zcode/shared/node";
 import {
   createConfig,
   createConfigWithPluginMigrations,
+  readRoundCompactorConfigFromFile,
   resolveWorkspaceStorageDir,
   updateUiLocaleInFileConfig,
 } from "../src/config/index.js";
@@ -47,6 +48,32 @@ function captureConfigLogger() {
 }
 
 describe("config adapters", () => {
+  it("reads only the latest raw roundCompactor field without freezing it into runtime config", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zcode-round-settings-"));
+    const userConfigPath = join(root, "custom user.json");
+    const read = () => readRoundCompactorConfigFromFile(userConfigPath);
+    try {
+      await expect(read()).resolves.toBeUndefined();
+      for (const roundCompactor of [{ rules: [{ futureField: true }] }, false, null, [1], "bad"]) {
+        await writeFile(
+          userConfigPath,
+          JSON.stringify({ ui: { locale: "zh-CN" }, roundCompactor }),
+        );
+        const result = createConfig({ userConfigPath, env: {} });
+        expect(result.config.ui.locale).toBe("zh-CN");
+        expect(result.config).not.toHaveProperty("roundCompactor");
+        await expect(read()).resolves.toEqual(roundCompactor);
+      }
+      for (const invalid of ["{}", "{", "null", "[]", '{"nested":{"roundCompactor":true}}']) {
+        await writeFile(userConfigPath, invalid);
+        await expect(read()).resolves.toBeUndefined();
+      }
+      await expect(readRoundCompactorConfigFromFile(root)).resolves.toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("resets legacy visualize flags per config once and preserves later opt-in", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-visualize-migration-"));
     const userConfigPath = join(root, "user.json");

@@ -321,6 +321,14 @@ export const armsInitPromise = armsRum
     logger.info(`[arms] electron initialized env=${armsRumEnv} version=${ZCODE_VERSION}`);
   })
   .catch((error) => {
+    // 开源构建未配置端点时 SDK 仍可能拒绝初始化，不能因此阻断首窗。
+    if (!ZCODE_ARMS_RUM_ENDPOINT) {
+      logger.warn(
+        "[arms] optional initialization skipped:",
+        error instanceof Error ? error.message : String(error),
+      );
+      return;
+    }
     logger.error("[arms] electron init failed:", error);
     throw error;
   });

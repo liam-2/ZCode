@@ -79,15 +79,17 @@ export function buildPostCompactRuntimeEntries(
     leadingReminderEntries?: readonly RuntimeMessageEntry[];
     postCompactReminderEntries?: readonly RuntimeMessageEntry[];
     preservedEntries?: readonly RuntimeMessageEntry[];
+    summaryIndex?: number;
   } = {},
 ): RuntimeMessageEntry[] {
   // compact 后只保留 metadata 标记的 prefix，避免用户 literal <system-reminder> 被文本规则误留。
   const prefixCount = countContextPrefixMessages(activeEntries);
+  const preserved = (options.preservedEntries ?? []).map(cloneCompactPreservedRuntimeEntry);
+  preserved.splice(options.summaryIndex ?? 0, 0, cloneRuntimeEntry(summaryEntry));
   return [
     ...activeEntries.slice(0, prefixCount).map(cloneRuntimeEntry),
     ...(options.leadingReminderEntries ?? []).map(cloneRuntimeEntry),
-    cloneRuntimeEntry(summaryEntry),
-    ...(options.preservedEntries ?? []).map(cloneCompactPreservedRuntimeEntry),
+    ...preserved,
     ...(options.postCompactReminderEntries ?? []).map(cloneRuntimeEntry),
   ];
 }

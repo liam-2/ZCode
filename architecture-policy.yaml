@@ -1009,6 +1009,25 @@ modules:
       - apps/zcode-cli/packages/core/src/runtime/session-features/contract.ts
     layers: {app: .}
     owner: agent
+  - id: round-compactor
+    roots:
+      - packages/shared/src/round-compactor
+      - apps/zcode-cli/packages/core/src/compact/round-policy.ts
+      - apps/zcode-cli/packages/core/src/compact/round-selection.ts
+      - apps/zcode-cli/packages/core/src/runtime/helpers/round-compact.ts
+      - apps/zcode-cli/packages/core/tests/round-policy.test.ts
+      - apps/zcode-cli/packages/core/tests/round-compact.test.ts
+      - packages/ui/src/settings/RoundCompactorSection.tsx
+    managed: true
+    requires: [zcode-cli, shared, ui]
+    publicEntrypoints:
+      - packages/shared/src/round-compactor/contract.ts
+      - apps/zcode-cli/packages/core/src/compact/round-policy.ts
+      - apps/zcode-cli/packages/core/src/compact/round-selection.ts
+      - apps/zcode-cli/packages/core/src/runtime/helpers/round-compact.ts
+      - packages/ui/src/settings/RoundCompactorSection.tsx
+    layers: {app: .}
+    owner: agent
   - id: provider-tool-rounds
     roots:
       - apps/zcode-cli/packages/core/src/runtime/provider-tool-rounds

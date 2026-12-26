@@ -17,6 +17,7 @@ import {
 import { createNodeLoggerFactory } from "@zcode/adapters/logging";
 import {
   createConfigWithPluginMigrations,
+  readRoundCompactorConfigFromFile,
   resolvePath,
   resolveWorkspaceHookTrustIdentityForWorkspace,
 } from "@zcode/adapters/config";
@@ -1089,6 +1090,9 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       modelIoDir,
       providerRuntimeHeadersPort: options.providerRuntimeHeadersPort,
       readReplyLanguage: options.readReplyLanguage,
+      readRoundCompactorConfig: options.skipUserConfig
+        ? undefined
+        : () => readRoundCompactorConfigFromFile(configResult.sources.user.path),
       resolveEffectiveModelSelection: options.resolveEffectiveModelSelection,
       isRemoteWorkspace: () =>
         isRemoteWorkspaceIdentity(runtimeConfig.memory?.workspaceIdentity ?? ""),
