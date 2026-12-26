@@ -26,6 +26,13 @@ const messages = (n: number) => [
 ];
 
 describe("round compactor", () => {
+  it("defaults legacy rules to 75% and respects a valid custom target", () => {
+    expect(resolveRoundPolicy(config, route)?.compressionPercent).toBe(75);
+    expect(resolveRoundPolicy({ ...config, compressionPercent: 50 }, route)?.compressionPercent).toBe(50);
+    for (const compressionPercent of [0, 10.5, 101]) {
+      expect(resolveRoundPolicy({ ...config, compressionPercent }, route)).toBeUndefined();
+    }
+  });
   it("counts projected assistant messages and allows exactly the hard limit", () => {
     const policy = resolveRoundPolicy(config, route)!;
     expect(shouldCompactRounds(policy, messages(89))).toBe(false);

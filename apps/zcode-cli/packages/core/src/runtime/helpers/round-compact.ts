@@ -9,14 +9,14 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import type { AutoCompactLoopContext } from "../methods/turn-loop-state.js";
 import { latestContextTokens } from "../methods/turn-model-step-usage.js";
 import { shouldCompactRounds, type RoundPolicy } from "../../compact/round-policy.js";
-import { planRoundCompact } from "../../compact/round-selection.js";
+import { planRoundCompact, roundRetentionTarget } from "../../compact/round-selection.js";
 import { buildRuntimeProviderRequestMessages } from "./runtime-provider-request-messages.js";
 import { rollOverTotalTokensBudget } from "./total-tokens-budget.js";
 import { isTurnCancellationError, throwIfTurnAborted } from "./turn-errors.js";
 
 const MAX_PASSES = 8;
 
-/** One native commit per interval. Earlier successful commits survive a later failed pass. */
+/** One native commit per selected batch. Earlier successful commits survive a later failed pass. */
 export async function executeRoundCompact(
   runtime: AgentRuntimeInternal,
   turnTraceContext: TraceContext,
@@ -48,13 +48,13 @@ export async function executeRoundCompact(
     });
   throwIfTurnAborted(abortSignal);
   let projection = project();
+  if (!shouldCompactRounds(policy, projection.messages)) return false;
+  // 触发线只决定是否开始。每批按同一个目标推进，避免刚降到触发线下就停或反复按比例缩水。
+  const initial = projection.messages.filter((message) => message.role === "assistant").length;
+  const target = roundRetentionTarget(policy, initial, usagePercent);
   let committed = false;
   const window = context.model.properties.contextWindow;
-  for (
-    let pass = 0;
-    pass < MAX_PASSES && shouldCompactRounds(policy, projection.messages);
-    pass++
-  ) {
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
     throwIfTurnAborted(abortSignal);
     const activeEntries = context.turnRequestState.entries;
     const visible = new Set(
@@ -67,6 +67,7 @@ export async function executeRoundCompact(
         entries: activeEntries,
         visible,
         policy,
+        target,
         usagePercent,
         taskInput,
       });
@@ -115,8 +116,11 @@ export async function executeRoundCompact(
         action: round.transcript ? "merge" : "summary",
         before: visible.size,
         after,
+        target,
+        compressionPercent: policy.compressionPercent,
+        intervals: round.intervals.length,
       });
-      if (after >= visible.size) break;
+      if (after <= target || after >= visible.size) break;
       usagePercent = window
         ? (100 * estimateMessageTokens(projection.messages)) / window
         : undefined;

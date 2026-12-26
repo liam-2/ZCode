@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+const DEFAULT_COMPRESSION_PERCENT = 75;
 const count = z.int().min(1).max(100_000);
 const id = z.string().trim().min(1);
 const ruleSchema = z.object({
@@ -13,6 +14,7 @@ const ruleSchema = z.object({
 const options = z.object({
   strategy: z.enum(["hybrid", "merge", "summary"]),
   dynamicRetain: z.boolean(),
+  compressionPercent: z.int().min(1).max(100).default(DEFAULT_COMPRESSION_PERCENT),
   summaryPercent: z.int().min(1).max(100),
   protectTask: z.boolean(),
   protectUsers: z.int().min(0).max(100),
@@ -31,6 +33,7 @@ export const defaultRoundCompactorSettings: RoundCompactorSettings = {
   enabled: true,
   strategy: "hybrid",
   dynamicRetain: true,
+  compressionPercent: DEFAULT_COMPRESSION_PERCENT,
   summaryPercent: 80,
   protectTask: true,
   protectUsers: 5,

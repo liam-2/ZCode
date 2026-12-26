@@ -148,6 +148,12 @@ describe("设置项模糊搜索", () => {
     await expectLocated(id);
     expect(await page().getAttribute("data-active-section")).toBe("roundCompactor");
     const save = () => $('[data-testid="round-compactor-save"]');
+    const ratio = () => $('[name="compressionPercent"]');
+    expect(await ratio().getValue()).toBe("75");
+    await ratio().setValue("101");
+    await save().click();
+    await $('[data-testid="round-compactor-error"]').waitForDisplayed();
+    await ratio().setValue("50");
     const rules = () => $$("[data-round-rule]");
     const count = await rules().length;
     await clickTestIdByDom("round-compactor-add");
@@ -187,6 +193,8 @@ describe("设置项模糊搜索", () => {
     await clickTestIdByDom(testId(TID_SETTINGS_SECTION_NAV, "general"));
     await clickTestIdByDom(testId(TID_SETTINGS_SECTION_NAV, "roundCompactor"));
     await save().waitForDisplayed();
+    expect(await ratio().getValue()).toBe("50");
+    await ratio().setValue("75");
     const restored = rules()[count];
     if (!restored) throw new Error("Missing restored round compactor rule");
     expect(await restored.$('[data-route="provider"]').getAttribute("data-route-id")).toBe(

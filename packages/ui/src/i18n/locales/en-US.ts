@@ -4124,7 +4124,10 @@ const enUS: Record<string, string> = {
     "Summarize older messages with a model. This may incur costs and omit details.",
   "settings.roundCompactor.dynamicRetain": "Dynamic retention",
   "settings.roundCompactor.dynamicRetainHint":
-    "Keep more recent messages when context space allows.",
+    "Reduce more under context pressure, without going below the minimum.",
+  "settings.roundCompactor.compressionPercent": "Target reduction (%)",
+  "settings.roundCompactor.compressionPercentHint":
+    "Percentage of assistant messages to remove (1–100). A 75% reduction leaves 20 of 80 messages. Minimum retention and protections take priority.",
   "settings.roundCompactor.summaryPercent": "Summarize at (%)",
   "settings.roundCompactor.summaryPercentHint": "Context usage threshold for hybrid mode.",
   "settings.roundCompactor.retain": "Default minimum",

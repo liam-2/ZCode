@@ -25,6 +25,7 @@ import { createTestRuntimeModel, createTestModelFactory } from "./test-runtime-m
 const policy: RoundPolicy = {
   strategy: "hybrid",
   dynamicRetain: false,
+  compressionPercent: 75,
   summaryPercent: 80,
   protectTask: true,
   protectUsers: 1,
@@ -189,9 +190,8 @@ describe("native round compaction", () => {
       kept.some((entry) => entry.kind !== "attachment" && entry.message.content === "system"),
     ).toBe(true);
     expect(assistants(kept)).toHaveLength(1);
-    expect(
-      f.generate.mock.calls.some(([req]) => JSON.stringify(req.messages).includes("short summary")),
-    ).toBe(true);
+    expect(f.generate).toHaveBeenCalledOnce();
+    expect(JSON.stringify(f.generate.mock.calls[0]![0].messages)).not.toContain("[KeEp] pinned");
   });
 
   it.each([undefined, 80, 93])("uses a bounded summary at usage %s", async (usage) => {
@@ -213,8 +213,60 @@ describe("native round compaction", () => {
     [85, 1],
   ])("retains dynamically at %s%%", async (usage, count) => {
     const f = fixture([user("task"), ...replies(9)]);
-    expect(await f.run(usage, { trigger: 9, limit: 10, dynamicRetain: true })).toBe(true);
+    expect(await f.run(usage, { trigger: 9, limit: 10, dynamicRetain: true, compressionPercent: 25 })).toBe(true);
     expect(assistants(f.context.turnRequestState.entries)).toHaveLength(count);
+  });
+
+  it.each([[75, 20], [50, 40], [100, 20]])("reduces fragmented history at %i%% in one batch", async (compressionPercent, remaining) => {
+    const entries = replies(80).flatMap((entry, i) => [user(`[keep] input_${i}`), entry]);
+    const f = fixture(entries);
+    const config = { trigger: 80, limit: 100, dynamicRetain: true, retain: 20, compressionPercent };
+    expect(await f.run(15, config)).toBe(true);
+    const kept = f.context.turnRequestState.entries;
+    expect(assistants(kept)).toHaveLength(remaining);
+    expect(conversation(kept).filter(text => String(text).startsWith("[keep]"))).toHaveLength(80);
+    expect(conversation(kept).at(-1)).toBe("reply_79");
+    expect(f.events.filter(e => e.type === SessionEventType.CompactBoundary)).toHaveLength(1);
+    expect(f.generate).not.toHaveBeenCalled();
+    expect(await f.run(15, config)).toBe(false);
+  });
+
+  it("finishes the original target even when the first 80-message batch falls below trigger", async () => {
+    const f = fixture([user("task"), ...replies(120)]);
+    expect(await f.run(15, { trigger: 120, limit: 150, retain: 20 })).toBe(true);
+    expect(assistants(f.context.turnRequestState.entries)).toHaveLength(30);
+  });
+
+  it("applies the parent's config reader to child model steps", async () => {
+    const requests: ModelRequest[] = [];
+    let mainCalls = 0;
+    const runtime = createTestAgentRuntime(createSessionId(), {
+      subagents: { alwaysBackground: false, maxTurns: 6 },
+    }, {
+      eventStore: createTestSessionEventStore(),
+      readRoundCompactorConfig: async () => ({
+        ...policy, enabled: true, strategy: "merge",
+        rules: [{ enabled: true, provider: "*", model: "*", trigger: 3, limit: 5 }],
+      }),
+      modelFactory: createTestModelFactory({
+        async generateText(request, observation) {
+          const usage = { inputTokens: 5, outputTokens: 1, totalTokens: 6 };
+          const child = (observation.invocationContext?.metadata as { querySource?: string })?.querySource === "subagent";
+          if (child) {
+            requests.push(request);
+            if (requests.length <= 3) return { finishReason: "tool-calls", text: "", usage,
+              toolCalls: [{ id: `child_${requests.length}`, name: "Read", input: {} }] };
+          } else if (++mainCalls === 1) {
+            return { finishReason: "tool-calls", text: "", usage,
+              toolCalls: [{ id: "agent_probe", name: "Agent", input: { description: "probe", prompt: "probe", subagent_type: "Explore" } }] };
+          }
+          return { finishReason: "stop", text: "done", usage };
+        },
+      }),
+    });
+    await runtime.executeTurn("probe");
+    expect(requests.map(r => r.messages.filter(m => m.role === "assistant").length)).toEqual([0, 1, 2, 1]);
+    expect(JSON.stringify(requests.at(-1)?.messages)).toContain("Archived conversation");
   });
 
   it("does not split a provider group or an incomplete tool call", async () => {
@@ -260,9 +312,40 @@ describe("native round compaction", () => {
     );
   });
 
+  it("commits a safe merge interval before a later lossy interval", async () => {
+    const f = fixture([
+      user("task"),
+      reply("safe"),
+      user("[keep] pinned"),
+      {
+        message: {
+          role: "assistant",
+          content: [
+            { type: "reasoning", text: "private" },
+            { type: "text", text: "lossy" },
+          ],
+        },
+      },
+      reply("safe_2"),
+      reply("safe_3"),
+    ]);
+    expect(
+      await f.run(15, {
+        strategy: "merge",
+        trigger: 3,
+        limit: 4,
+        retain: 1,
+        compressionPercent: 75,
+      }),
+    ).toBe(true);
+    expect(assistants(f.context.turnRequestState.entries).length).toBeLessThan(4);
+    expect(f.generate).not.toHaveBeenCalled();
+    expect(f.events.some((event) => event.type === SessionEventType.CompactBoundary)).toBe(true);
+  });
+
   it("bounds repeated passes even when every other message is pinned", async () => {
-    const f = fixture(replies(12).flatMap((entry, i) => [user(`[keep] ${i}`), entry]));
-    expect(await f.run(20, { strategy: "merge" })).toBe(true);
+    const f = fixture(replies(36).flatMap((entry, i) => [user(`[keep] ${i}`), entry]));
+    expect(await f.run(20, { strategy: "merge", compressionPercent: 100 })).toBe(true);
     expect(
       f.events.filter((event) => event.type === SessionEventType.CompactBoundary),
     ).toHaveLength(8);
@@ -369,7 +452,7 @@ describe("native round compaction", () => {
       }
     }
     expect(await f.run(10, { trigger: 4 })).toBe(true);
-    expect(await f.run(95)).toBe(true);
+    expect(await f.run(95)).toBe(false);
     const cold = new MessageHistoryImpl();
     await hydrateMessageHistoryFromSession({
       history: cold,

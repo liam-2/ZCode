@@ -186,7 +186,9 @@ async function compactActiveConversationImpl(
     ? {
         entriesForSummary: round.entriesForSummary,
         preservedEntries: round.preservedEntries,
-        groupsPreserved: round.totalGroups - (round.lastGroup - round.firstGroup + 1),
+        groupsPreserved: round.totalGroups - round.intervals.reduce(
+          (count, span) => count + span.lastGroup - span.firstGroup + 1, 0,
+        ),
         totalGroups: round.totalGroups,
       }
     : selectInitialCompactEntriesForActiveConversation({

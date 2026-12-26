@@ -420,6 +420,8 @@ export function createDefaultSubagentPort(
             modelRequestAdmission:
               deps.subagentModelRequestAdmission?.(this.sessionId) ?? this.modelRequestAdmission,
             modelFactory: childModelFactory,
+            // 子会话独立投影和计数；只继承读配置的端口，不沿用父会话的模型匹配结果。
+            readRoundCompactorConfig: this.readRoundCompactorConfig,
             resolveEffectiveModelSelection: deps.resolveEffectiveModelSelection,
             // 子 runtime 自己仍使用 request.sessionId 做事件持久化和 trace 归档；对外阻塞交互
             // （permission / AskUserQuestion / provider runtime headers）一律路由回父 session——

@@ -308,6 +308,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     visibility: "all",
   },
   {
+    id: "settings.roundCompactor.compressionPercent",
+    section: "roundCompactor",
+    description: "settings.roundCompactor.compressionPercentHint",
+    visibility: "all",
+  },
+  {
     id: "settings.roundCompactor.summaryPercent",
     section: "roundCompactor",
     description: "settings.roundCompactor.summaryPercentHint",

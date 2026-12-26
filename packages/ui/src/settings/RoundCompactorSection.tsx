@@ -108,7 +108,7 @@ function PolicyEditor({
       }
     />
   );
-  const number = (key: "summaryPercent" | "retain" | "protectUsers" | "historySegments") => (
+  const number = (key: "compressionPercent" | "summaryPercent" | "retain" | "protectUsers" | "historySegments") => (
     <SettingsRow
       searchId={`settings.roundCompactor.${key}`}
       controlLayout="compact"
@@ -169,6 +169,7 @@ function PolicyEditor({
                 </Select>
               }
             />
+            {number("compressionPercent")}
             {toggle("dynamicRetain")}
             {number("summaryPercent")}
             {number("retain")}

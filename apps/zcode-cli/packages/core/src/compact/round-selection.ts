@@ -11,8 +11,7 @@ const MAX_SUMMARY_ROUNDS = 80;
 
 /** Assistant ordinals refer to stored groups, not the number of provider-visible replies. */
 export interface RoundCompactPlan {
-  firstGroup: number;
-  lastGroup: number;
+  intervals: { firstGroup: number; lastGroup: number }[];
   totalGroups: number;
   consolidated: string[];
   entriesForSummary: RuntimeMessageEntry[];
@@ -22,12 +21,12 @@ export interface RoundCompactPlan {
   transcript?: string;
 }
 
-function retention(policy: RoundPolicy, usage?: number): number {
-  if (!policy.dynamicRetain || usage === undefined || !(usage < policy.summaryPercent)) {
-    return policy.retain;
-  }
+export function roundRetentionTarget(policy: RoundPolicy, initial: number, usage?: number): number {
+  const target = Math.min(policy.trigger - 1, Math.floor(initial * (100 - policy.compressionPercent) / 100));
+  if (!policy.dynamicRetain) return Math.max(policy.retain, target);
+  if (usage === undefined || usage >= policy.summaryPercent) return policy.retain;
   const share = usage < 40 ? 0.6 : usage < 60 ? 0.45 : 0.3;
-  return Math.max(policy.retain, Math.floor(Math.min(policy.limit * share, policy.trigger * 0.8)));
+  return Math.max(policy.retain, Math.min(target, Math.floor(policy.limit * share)));
 }
 
 function isHuman(entry: RuntimeMessageEntry): entry is RuntimeMessageMessageEntry {
@@ -101,7 +100,7 @@ function archive(span: readonly RuntimeMessageEntry[]): string | undefined {
   return rows.join("\n");
 }
 
-function selectInterval(
+function selectIntervals(
   entries: readonly RuntimeMessageEntry[],
   visible: ReadonlySet<RuntimeMessageEntry>,
   protectedUsers: ReadonlySet<RuntimeMessageMessageEntry>,
@@ -114,17 +113,16 @@ function selectInterval(
       lastInGroup.set(entry.compactGroupKey, index);
   }
   const pending = new Set<string>();
+  const intervals: { start: number; end: number; firstGroup: number; lastGroup: number }[] = [];
   let group = -1;
   let lastKey: string | undefined;
   let seen = 0;
+  let selected = 0;
   let start = -1;
   let firstGroup = -1;
-  let selected = 0;
-  let end = -1;
-  let lastGroup = -1;
-  let finished = false;
-  // A provider-executed tool round can emit multiple assistant entries for a single
-  // stored row. Commit only at the last entry of that row with every call closed.
+  let count = 0;
+  let current: (typeof intervals)[number] | undefined;
+  // 保护项只截断当前区间，不能截断整批；否则一个提醒就可能让 80 条只降到 79 条。
   for (const [index, entry] of entries.entries()) {
     const balancedBefore = pending.size === 0;
     const message = entry.kind === "attachment" ? undefined : entry.message;
@@ -142,15 +140,14 @@ function selectInterval(
     } else if (message?.role === "tool") {
       if (!message.toolCallId || !pending.delete(message.toolCallId)) return undefined;
     }
-    if (finished) continue;
     if (
       !message ||
       message.role === "system" ||
       (message.role === "user" && (!isHuman(entry) || protectedUsers.has(entry)))
     ) {
-      if (end >= 0) finished = true;
-      else start = -1;
-      selected = 0;
+      current = undefined;
+      start = -1;
+      count = 0;
       continue;
     }
     if (newGroup && start < 0 && balancedBefore) {
@@ -159,19 +156,23 @@ function selectInterval(
     }
     if (visible.has(entry)) {
       seen++;
-      if (start >= 0) selected++;
+      if (start >= 0) count++;
     }
-    if (seen > budget || selected > maximum) {
-      finished = true;
-      continue;
-    }
-    if (pending.size > 0 || selected === 0 || message.role === "user") continue;
+    // 只提交完整存储组及其全部工具结果；跨保护项的残组不计入已选条数。
+    if (seen > budget || selected + count > maximum || !count || pending.size || message.role === "user") continue;
     if (lastKey && lastInGroup.get(lastKey)! > index) continue;
-    end = index + 1;
-    lastGroup = group;
+    if (!current) {
+      current = { start, end: index + 1, firstGroup, lastGroup: group };
+      intervals.push(current);
+    } else {
+      current.end = index + 1;
+      current.lastGroup = group;
+    }
+    selected += count;
+    count = 0;
   }
-  if (end < 0 || pending.size) return undefined;
-  return { start, end, firstGroup, lastGroup, totalGroups: group + 1 };
+  if (!intervals.length || pending.size) return undefined;
+  return { intervals, totalGroups: group + 1 };
 }
 
 export function planRoundCompact(input: {
@@ -179,22 +180,25 @@ export function planRoundCompact(input: {
   visible: ReadonlySet<RuntimeMessageEntry>;
   policy: RoundPolicy;
   usagePercent?: number;
+  target: number;
   taskInput?: string;
 }): RoundCompactPlan | undefined {
   const { entries, visible, policy, usagePercent } = input;
-  const budget = visible.size - retention(policy, usagePercent);
+  const budget = visible.size - input.target;
   if (budget <= 0) return undefined;
-  const interval = selectInterval(
+  const selection = selectIntervals(
     entries,
     visible,
     protectedEntries(entries, policy, input.taskInput),
     budget,
     Math.min(MAX_SUMMARY_ROUNDS, policy.limit - 1),
   );
-  if (!interval) return undefined;
-  const { start, end, firstGroup, lastGroup, totalGroups } = interval;
+  if (!selection) return undefined;
+  const { intervals, totalGroups } = selection;
+  const start = intervals[0]!.start;
   const prefixCount = countContextPrefixMessages(entries);
-  const span = entries.slice(start, end);
+  let effectiveIntervals = intervals;
+  let span = intervals.flatMap(({ start, end }) => entries.slice(start, end));
   const history = entries.filter((entry) => entry.metadata?.compactBoundary);
   const consolidateCount =
     policy.strategy === "merge"
@@ -207,17 +211,33 @@ export function planRoundCompact(input: {
       usagePercent !== undefined &&
       usagePercent < policy.summaryPercent &&
       !consolidated.length);
-  const transcript = canMerge ? archive(span) : undefined;
+  let transcript: string | undefined;
+  if (canMerge && policy.strategy === "merge") {
+    const mergeableIntervals: typeof intervals = [];
+    const mergeableEntries: RuntimeMessageEntry[] = [];
+    for (const interval of intervals) {
+      const candidateEntries = entries.slice(interval.start, interval.end);
+      const candidateTranscript = archive([...mergeableEntries, ...candidateEntries]);
+      if (!candidateTranscript) break;
+      mergeableIntervals.push(interval);
+      mergeableEntries.push(...candidateEntries);
+      transcript = candidateTranscript;
+    }
+    if (!mergeableIntervals.length) return undefined;
+    effectiveIntervals = mergeableIntervals;
+    span = mergeableEntries;
+  } else if (canMerge) {
+    transcript = archive(span);
+  }
   if (!transcript && policy.strategy === "merge") return undefined;
   const removed = new Set([...span, ...consolidated]);
   const before = entries.slice(prefixCount, start).filter((entry) => !removed.has(entry));
   return {
-    firstGroup,
-    lastGroup,
+    intervals: effectiveIntervals,
     totalGroups,
     consolidated: consolidated.map((entry) => entry.metadata!.compactBoundary!.boundaryId),
     entriesForSummary: entries.filter((entry, index) => index < prefixCount || removed.has(entry)),
-    preservedEntries: [...before, ...entries.slice(end).filter((entry) => !removed.has(entry))],
+    preservedEntries: entries.slice(prefixCount).filter((entry) => !removed.has(entry)),
     insertAt: before.length,
     policy,
     transcript,

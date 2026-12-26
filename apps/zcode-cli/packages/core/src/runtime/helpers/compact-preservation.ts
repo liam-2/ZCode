@@ -40,7 +40,7 @@ export async function selectPersistedCompactTail(input: {
   if (input.round) {
     // 一个连续 head/tail 不能表达保护项前后的区间。只记录活跃分支上的 ID 顺序，
     // 不复制对话正文；上次的 checkpoint 也是一条可单独保留或合并的记录。
-    const { firstGroup, lastGroup, totalGroups, consolidated } = input.round;
+    const { intervals, totalGroups, consolidated } = input.round;
     const replaced = new Set(consolidated);
     const kept = active.filter((message) => {
       const boundary = compactBoundaryFromMessage(message);
@@ -50,18 +50,23 @@ export async function selectPersistedCompactTail(input: {
     const positions = kept.flatMap((message, index) =>
       message.info.role === "assistant" ? [index] : [],
     );
-    const start = positions[firstGroup];
-    const end = positions[lastGroup];
-    if (
-      positions.length !== totalGroups ||
-      replaced.size ||
-      start === undefined ||
-      end === undefined
-    ) {
+    if (positions.length !== totalGroups || replaced.size || !intervals.length) {
       throw new Error("Round compact history changed before persistence");
     }
-    const roundMessageIds = kept.map((message) => message.info.id);
-    roundMessageIds.splice(start, end - start + 1, input.summaryMessageId);
+    // 按已选区间逐段跳过，不能用首尾整段替换，否则冷恢复会丢失中间的保护项。
+    const roundMessageIds: MessageId[] = [];
+    let cursor = 0;
+    for (const { firstGroup, lastGroup } of intervals) {
+      const start = positions[firstGroup];
+      const end = positions[lastGroup];
+      if (start === undefined || end === undefined || start < cursor || end < start) {
+        throw new Error("Round compact history changed before persistence");
+      }
+      for (; cursor < start; cursor++) roundMessageIds.push(kept[cursor]!.info.id);
+      if (firstGroup === intervals[0]!.firstGroup) roundMessageIds.push(input.summaryMessageId);
+      cursor = end + 1;
+    }
+    for (; cursor < kept.length; cursor++) roundMessageIds.push(kept[cursor]!.info.id);
     return { roundMessageIds, keptMessageCount: roundMessageIds.length - 1 };
   }
   // 原因：runtime 与数据库的 user/attachment 数量不是一一对应，尤其 synthetic
